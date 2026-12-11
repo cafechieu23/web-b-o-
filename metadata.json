@@ -1,0 +1,6 @@
+{
+  "name": "Báo cáo điều hành — FPT Telecom Vũng Tàu",
+  "description": "Cổng báo cáo điều hành trực tuyến FPT Telecom Vũng Tàu đồng bộ Google Sheets: Công nợ, Rời mạng (KSRM) và Chỉ số KPIs Kỹ Thuật.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

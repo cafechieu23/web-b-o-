@@ -1,0 +1,432 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net — default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Hardened Global Primitives
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'lecuong004@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (synchronized verbatim with firebase-blueprint.json)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSummaryMap(summary) {
+      return summary is map
+        && summary.keys().hasAll([
+          'metric1Label', 'metric1Value',
+          'metric2Label', 'metric2Value',
+          'metric3Label', 'metric3Value',
+          'metric4Label', 'metric4Value',
+          'metric5Label', 'metric5Value'
+        ])
+        && summary.keys().hasOnly([
+          'metric1Label', 'metric1Value',
+          'metric2Label', 'metric2Value',
+          'metric3Label', 'metric3Value',
+          'metric4Label', 'metric4Value',
+          'metric5Label', 'metric5Value'
+        ])
+        && summary.metric1Label is string && summary.metric1Label.size() <= 60
+        && summary.metric1Value is number
+        && summary.metric2Label is string && summary.metric2Label.size() <= 60
+        && summary.metric2Value is number
+        && summary.metric3Label is string && summary.metric3Label.size() <= 60
+        && summary.metric3Value is number
+        && summary.metric4Label is string && summary.metric4Label.size() <= 60
+        && summary.metric4Value is number
+        && summary.metric5Label is string && summary.metric5Label.size() <= 60
+        && summary.metric5Value is number;
+    }
+
+    function isValidGroupSummaryItem(item) {
+      return item is map
+        && item.keys().hasAll(['name', 'total', 'rate', 'alert'])
+        && item.keys().hasOnly(['name', 'total', 'rate', 'alert'])
+        && item.name is string && item.name.size() >= 1 && item.name.size() <= 80
+        && item.total is number
+        && item.rate is number
+        && item.alert is number;
+    }
+
+    function isValidGroupSummaries(items) {
+      return items is list
+        && items.size() <= 25
+        && (items.size() == 0 || isValidGroupSummaryItem(items[0]));
+    }
+
+    function isValidMonthlySnapshot(data) {
+      return data.keys().hasAll([
+          'ownerId', 'reportKey', 'monthKey', 'monthLabel', 'note', 'status',
+          'sourceSheetId', 'sourceGid', 'rowCount', 'chunkCount',
+          'summary', 'groupSummaries', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'reportKey', 'monthKey', 'monthLabel', 'note', 'status',
+          'sourceSheetId', 'sourceGid', 'rowCount', 'chunkCount',
+          'summary', 'groupSummaries', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.reportKey in ['debt', 'ksrm', 'tech_kpi']
+        && data.monthKey is string
+        && data.monthKey.size() == 7
+        && data.monthKey.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+        && data.monthLabel is string && data.monthLabel.size() >= 1 && data.monthLabel.size() <= 48
+        && data.note is string && data.note.size() <= 240
+        && data.status in ['open', 'locked']
+        && data.sourceSheetId is string
+        && data.sourceSheetId.size() >= 1 && data.sourceSheetId.size() <= 120
+        && data.sourceSheetId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.sourceGid is string
+        && data.sourceGid.size() >= 1 && data.sourceGid.size() <= 32
+        && data.sourceGid.matches('^[0-9]+$')
+        && data.rowCount is int && data.rowCount >= 0 && data.rowCount <= 5000
+        && data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 20
+        && isValidSummaryMap(data.summary)
+        && isValidGroupSummaries(data.groupSummaries)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChunkRow(rowObj) {
+      return rowObj is map
+        && rowObj.keys().hasAll(['c'])
+        && rowObj.keys().hasOnly(['c'])
+        && rowObj.c is list
+        && rowObj.c.size() <= 40
+        && (rowObj.c.size() == 0 || (rowObj.c[0] is string && rowObj.c[0].size() <= 500));
+    }
+
+    function isValidSnapshotChunk(data, snapshotId) {
+      return data.keys().hasAll(['ownerId', 'snapshotId', 'chunkIndex', 'rows', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'snapshotId', 'chunkIndex', 'rows', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.snapshotId)
+        && data.snapshotId == snapshotId
+        && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex < 20
+        && data.rows is list
+        && data.rows.size() <= 60
+        && (data.rows.size() == 0 || isValidChunkRow(data.rows[0]))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActionItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'reportKey', 'assignee', 'title', 'note',
+          'dueDate', 'priority', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'reportKey', 'assignee', 'title', 'note',
+          'dueDate', 'priority', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.reportKey in ['debt', 'ksrm', 'tech_kpi', 'overview', 'tkm', 'red_index', 'sales']
+        && data.assignee is string && data.assignee.size() >= 1 && data.assignee.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.note is string && data.note.size() <= 320
+        && data.dueDate is string && data.dueDate.size() <= 32
+        && data.priority in ['high', 'normal']
+        && data.status in ['open', 'done']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBranchDirective(data) {
+      return data.keys().hasAll([
+          'ownerId', 'authorName', 'title', 'message', 'focusLens', 'priority', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'authorName', 'title', 'message', 'focusLens', 'priority', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 420
+        && data.focusLens in ['director', 'tech', 'business']
+        && data.priority in ['normal', 'urgent']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWeekendDutySchedule(data) {
+      return data.keys().hasAll(['ownerId', 'updatedBy', 'entries', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'updatedBy', 'entries', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 80
+        && data.entries is list
+        && data.entries.size() <= 400
+        && (data.entries.size() == 0 || (data.entries[0] is string && data.entries[0].size() >= 12 && data.entries[0].size() <= 120))
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /users/{userId} (PII isolated, owner-only)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /monthlySnapshots/{snapshotId}
+    // -------------------------------------------------------------------------
+    match /monthlySnapshots/{snapshotId} {
+      // Non-PII branch KPI snapshots are readable by all unlocked branch viewers; writes remain owner/admin-only
+      allow get: if isValidId(snapshotId);
+
+      allow list: if resource.data.reportKey in ['debt', 'ksrm', 'tech_kpi'];
+
+      allow create: if isVerifiedUser()
+        && isValidId(snapshotId)
+        && isValidMonthlySnapshot(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(snapshotId)
+        && isValidMonthlySnapshot(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().reportKey == existing().reportKey
+        && incoming().monthKey == existing().monthKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Owner updates an open monthly snapshot (refresh data or note)
+          (
+            existing().ownerId == request.auth.uid
+            && existing().status == 'open'
+            && incoming().status == 'open'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'monthLabel', 'note', 'sourceSheetId', 'sourceGid',
+              'rowCount', 'chunkCount', 'summary', 'groupSummaries', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Owner finalizes/locks an open monthly snapshot (terminal lock)
+          (
+            existing().ownerId == request.auth.uid
+            && existing().status == 'open'
+            && incoming().status == 'locked'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'monthLabel', 'note', 'sourceSheetId', 'sourceGid',
+              'rowCount', 'chunkCount', 'summary', 'groupSummaries', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 3: Admin override to unlock or adjust note on a locked snapshot
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(snapshotId)
+        && (
+          (existing().ownerId == request.auth.uid && existing().status == 'open')
+          || isAdmin()
+        );
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /monthlySnapshots/{snapshotId}/chunks/{chunkId}
+      // Master Gate enforces parent ownership & lock state
+      // -----------------------------------------------------------------------
+      match /chunks/{chunkId} {
+        allow get: if isValidId(snapshotId)
+          && isValidId(chunkId)
+          && exists(/databases/$(database)/documents/monthlySnapshots/$(snapshotId));
+
+        allow list: if isValidId(snapshotId)
+          && exists(/databases/$(database)/documents/monthlySnapshots/$(snapshotId))
+          && resource.data.snapshotId == snapshotId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(snapshotId)
+          && isValidId(chunkId)
+          && isValidSnapshotChunk(incoming(), snapshotId)
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/monthlySnapshots/$(snapshotId))
+          && getAfter(/databases/$(database)/documents/monthlySnapshots/$(snapshotId)).data.ownerId == request.auth.uid
+          && (
+            !exists(/databases/$(database)/documents/monthlySnapshots/$(snapshotId))
+            || get(/databases/$(database)/documents/monthlySnapshots/$(snapshotId)).data.status == 'open'
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(snapshotId)
+          && isValidId(chunkId)
+          && isValidSnapshotChunk(incoming(), snapshotId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().snapshotId == existing().snapshotId
+          && incoming().chunkIndex == existing().chunkIndex
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['rows', 'updatedAt'])
+          && exists(/databases/$(database)/documents/monthlySnapshots/$(snapshotId))
+          && get(/databases/$(database)/documents/monthlySnapshots/$(snapshotId)).data.ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/monthlySnapshots/$(snapshotId)).data.status == 'open';
+
+        allow delete: if isVerifiedUser()
+          && isValidId(snapshotId)
+          && isValidId(chunkId)
+          && (
+            (
+              exists(/databases/$(database)/documents/monthlySnapshots/$(snapshotId))
+              && get(/databases/$(database)/documents/monthlySnapshots/$(snapshotId)).data.ownerId == request.auth.uid
+              && get(/databases/$(database)/documents/monthlySnapshots/$(snapshotId)).data.status == 'open'
+            )
+            || isAdmin()
+          );
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /actionItems/{actionId} (Daily Briefing Follow-up Tracker)
+    // -------------------------------------------------------------------------
+    match /actionItems/{actionId} {
+      // Shared branch briefing follow-ups are readable by all branch viewers; mutations remain owner/admin-only
+      allow get: if isValidId(actionId);
+
+      allow list: if resource.data.reportKey in ['debt', 'ksrm', 'tech_kpi', 'overview', 'tkm', 'red_index', 'sales'];
+
+      allow create: if isVerifiedUser()
+        && isValidId(actionId)
+        && isValidActionItem(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(actionId)
+        && isValidActionItem(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'reportKey', 'assignee', 'title', 'note', 'dueDate', 'priority', 'status', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(actionId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /branchDirectives/{directiveId} (Pinned BGĐ Morning Directive)
+    // -------------------------------------------------------------------------
+    match /branchDirectives/{directiveId} {
+      // Single non-PII branch directive doc ('current') is readable by all branch viewers; no list scraping
+      allow get: if isValidId(directiveId) && directiveId == 'current';
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(directiveId)
+        && directiveId == 'current'
+        && isValidBranchDirective(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(directiveId)
+        && directiveId == 'current'
+        && isValidBranchDirective(incoming())
+        && incoming().updatedAt == request.time
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ownerId', 'authorName', 'title', 'message', 'focusLens', 'priority', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(directiveId)
+        && directiveId == 'current'
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /weekendDutySchedules/{scheduleId} (Interactive Weekend Roster)
+    // -------------------------------------------------------------------------
+    match /weekendDutySchedules/{scheduleId} {
+      // Single non-PII branch roster doc ('current') is readable by all branch viewers; no list scraping
+      allow get: if isValidId(scheduleId) && scheduleId == 'current';
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(scheduleId)
+        && scheduleId == 'current'
+        && isValidWeekendDutySchedule(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(scheduleId)
+        && scheduleId == 'current'
+        && isValidWeekendDutySchedule(incoming())
+        && incoming().updatedAt == request.time
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ownerId', 'updatedBy', 'entries', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(scheduleId)
+        && scheduleId == 'current'
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+  }
+}

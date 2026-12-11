@@ -1,0 +1,358 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private profile record for an authenticated executive user storing display metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Display name of the signed-in user."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Verified email address of the user (PII, owner-only read)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile sync."
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "MonthlySnapshot": {
+      "title": "MonthlySnapshot",
+      "description": "Metadata, headline KPIs, and group breakdown for a saved monthly executive report snapshot (Debt, KSRM, or Tech KPI).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who saved this monthly snapshot."
+        },
+        "reportKey": {
+          "type": "string",
+          "enum": ["debt", "ksrm", "tech_kpi"],
+          "description": "Identifier of the report type."
+        },
+        "monthKey": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+          "description": "Reporting period in YYYY-MM format."
+        },
+        "monthLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "description": "Human-readable Vietnamese month label (e.g. Tháng 12/2026)."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional executive closing note for this monthly period."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "locked"],
+          "description": "Lifecycle status: open allows updating the month snapshot, locked freezes it against accidental edits."
+        },
+        "sourceSheetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Google Sheets spreadsheet ID used to capture the snapshot."
+        },
+        "sourceGid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[0-9]+$",
+          "description": "Google Sheets tab gid used to capture the snapshot."
+        },
+        "rowCount": {
+          "type": "number",
+          "description": "Total number of raw CSV rows archived in the chunks subcollection."
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Number of row chunks stored under the chunks subcollection (1 to 20)."
+        },
+        "summary": {
+          "type": "object",
+          "description": "Normalized 5-KPI summary map enabling instant month-over-month comparison."
+        },
+        "groupSummaries": {
+          "type": "array",
+          "description": "Bounded list (max 25 items) of team leader or area summaries for group-level month-over-month deltas."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this monthly snapshot was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this monthly snapshot was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "reportKey",
+        "monthKey",
+        "monthLabel",
+        "note",
+        "status",
+        "sourceSheetId",
+        "sourceGid",
+        "rowCount",
+        "chunkCount",
+        "summary",
+        "groupSummaries",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SnapshotChunk": {
+      "title": "SnapshotChunk",
+      "description": "A chunk of up to 60 raw table rows (native maps with string arrays) belonging to a MonthlySnapshot.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the snapshot owner."
+        },
+        "snapshotId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent MonthlySnapshot document ID."
+        },
+        "chunkIndex": {
+          "type": "number",
+          "description": "Zero-based sequential chunk index (0..19)."
+        },
+        "rows": {
+          "type": "array",
+          "description": "Bounded array (max 60 items) of row objects { c: string[] } storing native table cells."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this chunk was written."
+        }
+      },
+      "required": ["ownerId", "snapshotId", "chunkIndex", "rows", "updatedAt"]
+    },
+    "ActionItem": {
+      "title": "ActionItem",
+      "description": "Executive follow-up task dispatched during daily briefings, scoped to ownerId.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the creator/owner."
+        },
+        "reportKey": {
+          "type": "string",
+          "enum": ["debt", "ksrm", "tech_kpi", "overview", "tkm", "red_index", "sales"],
+          "description": "Operational domain of the dispatched action item."
+        },
+        "assignee": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Team leader, area, or staff member responsible for this follow-up."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Short actionable directive (e.g., Xu ly 12 HD KSRM nguy co)."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 320,
+          "description": "Optional context, KPI gap figures, or resolution notes."
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Target deadline label (e.g., 2026-12-09 or 17h hom nay)."
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["high", "normal"],
+          "description": "Urgency priority level."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "done"],
+          "description": "Lifecycle status of the task."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the action item was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the action item was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "reportKey",
+        "assignee",
+        "title",
+        "note",
+        "dueDate",
+        "priority",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BranchDirective": {
+      "title": "BranchDirective",
+      "description": "Pinned morning executive directive from the Board of Directors visible to all branch viewers.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the executive who last published the directive."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name or title of the executive author."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Short headline for today's operational directive."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 420,
+          "description": "Directive body text pinned for all team leaders and branch staff."
+        },
+        "focusLens": {
+          "type": "string",
+          "enum": ["director", "tech", "business"],
+          "description": "Target operational audience lens."
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["normal", "urgent"],
+          "description": "Urgency level of the morning directive."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the directive was last published."
+        }
+      },
+      "required": [
+        "ownerId",
+        "authorName",
+        "title",
+        "message",
+        "focusLens",
+        "priority",
+        "updatedAt"
+      ]
+    },
+    "WeekendDutySchedule": {
+      "title": "WeekendDutySchedule",
+      "description": "Shared interactive weekend duty roster for branch team leaders, stored as bounded YYYY-MM-DD|Leader entries.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the executive who last updated the weekend duty schedule."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the executive who last updated the schedule."
+        },
+        "entries": {
+          "type": "array",
+          "description": "Bounded list (max 400 items) of canonical strings YYYY-MM-DD|Leader Name (max 120 chars each)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the weekend duty schedule was last updated."
+        }
+      },
+      "required": ["ownerId", "updatedBy", "entries", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile document storing verified identity metadata."
+    },
+    "/monthlySnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/MonthlySnapshot" },
+      "description": "Saved monthly executive report snapshots scoped to ownerId."
+    },
+    "/monthlySnapshots/{snapshotId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/SnapshotChunk" },
+      "description": "Native row chunks for reconstructing full archived reports."
+    },
+    "/actionItems/{actionId}": {
+      "schema": { "$ref": "#/entities/ActionItem" },
+      "description": "Daily briefing dispatch & follow-up items scoped to ownerId."
+    },
+    "/branchDirectives/{directiveId}": {
+      "schema": { "$ref": "#/entities/BranchDirective" },
+      "description": "Pinned morning executive directive readable by branch viewers and editable by verified admin/owner."
+    },
+    "/weekendDutySchedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/WeekendDutySchedule" },
+      "description": "Interactive realtime weekend duty roster for branch team leaders (singleton doc 'current')."
+    }
+  }
+}
